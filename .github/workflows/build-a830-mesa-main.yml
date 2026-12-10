@@ -31,13 +31,14 @@ jobs:
           test "$(tr -d '[:space:]' < upstream/mesa_hash.txt)" = "$MESA_COMMIT"
           test -f upstream/build_turnip.sh
           sha256sum upstream/build_turnip.sh upstream/patches/tu8_kgsl_26.patch upstream/patches/tune_a830.py
+          cp scripts/tune-a830-robust.py upstream/patches/tune_a830_robust.py
 
       - name: Build A830 tuned Mesa main
         working-directory: upstream
         env:
           BUILD_VERSION: ${{ github.run_number }}
           EXTRA_PATCH: patches/tu8_kgsl_26.patch
-          EXTRA_SCRIPT: patches/fix_a8xx_dev_info.py:patches/apply_a8xx_gpus.py:patches/tune_a830.py
+          EXTRA_SCRIPT: patches/fix_a8xx_dev_info.py:patches/apply_a8xx_gpus.py:patches/tune_a830_robust.py
         run: |
           chmod +x build_turnip.sh
           ./build_turnip.sh
