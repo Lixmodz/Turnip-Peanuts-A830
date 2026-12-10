@@ -1,0 +1,47 @@
+name: Build Adreno 830
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-a830:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm ccache ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip zstd patch pkg-config
+          python3 -m pip install --break-system-packages meson mako pyyaml
+
+      - name: Fetch pinned upstream build recipe
+        run: |
+          git clone https://github.com/Alliance-Sky/turnip-peanuts-native.git upstream
+          git -C upstream checkout --detach e910f20c4672c36088ff95eb337cc2586787b263
+          test -f upstream/build_turnip_8gen3.sh
+          sha256sum upstream/build_turnip_8gen3.sh
+
+      - name: Build Gen8 / Adreno 830
+        env:
+          VARIANT: gen8
+          PGO_MODE: none
+          NDK_VER: android-ndk-r29
+          WORKDIR: ${{ github.workspace }}/turnip_workdir
+        run: |
+          chmod +x upstream/build_turnip_8gen3.sh
+          cd upstream
+          ./build_turnip_8gen3.sh
+
+      - name: Verify and upload driver ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Turnip-Peanuts-A830-experimental
+          path: turnip_workdir/Turnip-Peanuts-A8xx-Gen8-*.zip
+          if-no-files-found: error
+          retention-days: 14
