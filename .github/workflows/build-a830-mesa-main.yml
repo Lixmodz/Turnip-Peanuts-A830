@@ -35,7 +35,7 @@ jobs:
       - name: Build A830 tuned Mesa main
         working-directory: upstream
         env:
-          BUILD_VERSION: \${{ github.run_number }}
+          BUILD_VERSION: ${{ github.run_number }}
           EXTRA_PATCH: patches/tu8_kgsl_26.patch
           EXTRA_SCRIPT: patches/fix_a8xx_dev_info.py:patches/apply_a8xx_gpus.py:patches/tune_a830.py
         run: |
