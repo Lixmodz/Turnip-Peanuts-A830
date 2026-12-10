@@ -1,0 +1,88 @@
+name: Build Adreno 830 - Mesa Main (experimental)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-a830-modern:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      BANNERS_RECIPE_COMMIT: 38d653191c3780d784893e1123ff22e945a58e59
+      MESA_COMMIT: fe24cbaefe403aad62f8f4705612a68cbf68cc9a
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm ccache ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip zstd patch pkg-config
+          python3 -m pip install --break-system-packages meson mako
+
+      - name: Fetch pinned A8xx build recipe
+        run: |
+          git clone https://github.com/The412Banner/Banners-Turnip.git upstream
+          git -C upstream checkout --detach "$BANNERS_RECIPE_COMMIT"
+          test "$(git -C upstream rev-parse HEAD)" = "$BANNERS_RECIPE_COMMIT"
+          test "$(tr -d '[:space:]' < upstream/mesa_hash.txt)" = "$MESA_COMMIT"
+          test -f upstream/build_turnip.sh
+          sha256sum upstream/build_turnip.sh upstream/patches/tu8_kgsl_26.patch upstream/patches/tune_a830.py
+
+      - name: Build A830 tuned Mesa main
+        working-directory: upstream
+        env:
+          BUILD_VERSION: \${{ github.run_number }}
+          EXTRA_PATCH: patches/tu8_kgsl_26.patch
+          EXTRA_SCRIPT: patches/fix_a8xx_dev_info.py:patches/apply_a8xx_gpus.py:patches/tune_a830.py
+        run: |
+          chmod +x build_turnip.sh
+          ./build_turnip.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          devices = Path("turnip_workdir/mesa/src/freedreno/common/freedreno_devices.py").read_text()
+          dev_info = Path("turnip_workdir/mesa/src/freedreno/common/freedreno_dev_info.h").read_text()
+          cmd = Path("turnip_workdir/mesa/src/freedreno/vulkan/tu_cmd_buffer.cc").read_text()
+          assert "a8xx_825" in devices, "A825 support patch was not applied"
+          assert "bool disable_gmem;" in dev_info, "disable_gmem field missing"
+          assert "disable_gmem" in cmd, "GMEM guard missing"
+          a830 = devices.find('GPUId(chip_id=0xffff44050000, name="Adreno (TM) 830")')
+          assert a830 >= 0, "Adreno 830 entry missing"
+          end = devices.find("add_gpus([", a830 + 1)
+          block = devices[a830:end if end >= 0 else len(devices)]
+          assert "has_fs_tex_prefetch = False" in block, "A830 tuning did not apply"
+          print("A830 patch assertions passed")
+          PY
+
+      - name: Repackage and verify Peanuts Native driver
+        run: |
+          SOURCE_ZIP="$(find upstream/turnip_workdir -maxdepth 1 -type f -name 'mesa-turnip-main-V*.zip' -print -quit)"
+          test -n "$SOURCE_ZIP"
+          unzip -t "$SOURCE_ZIP"
+          python3 scripts/repackage-peanuts.py \
+            --input "$SOURCE_ZIP" \
+            --output Turnip-Peanuts-A830-MesaMain-experimental.zip \
+            --mesa-commit "$MESA_COMMIT" \
+            --recipe-commit "$BANNERS_RECIPE_COMMIT" | tee build-manifest.txt
+          {
+            echo "## Adreno 830 Mesa Main build"
+            echo ""
+            echo "- Mesa commit: $MESA_COMMIT"
+            echo "- Build recipe commit: $BANNERS_RECIPE_COMMIT"
+            echo "- Package: Turnip-Peanuts-A830-MesaMain-experimental.zip"
+            echo ""
+            cat build-manifest.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: Turnip-Peanuts-A830-MesaMain-experimental
+          path: |
+            Turnip-Peanuts-A830-MesaMain-experimental.zip
+            build-manifest.txt
+          if-no-files-found: error
+          retention-days: 14
